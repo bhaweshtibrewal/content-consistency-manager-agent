@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata below."
+type: software
+title: "Content Consistency Manager Agent"
+abstract: "Content Consistency Manager Agent is a free, open-source AI agent skill. When a canonical fact or definition changes, finds every live place that still states the old version and brings them all in line."
+authors:
+  - given-names: "Bhawesh"
+    family-names: "Tibrewal"
+repository-code: "https://github.com/bhaweshtibrewal/content-consistency-manager-agent"
+url: "https://github.com/bhaweshtibrewal/xtarvrse-skills"
+license: Apache-2.0
+version: "0.1.0"
+date-released: 2026-12-30
+keywords:
+  - "AI checker for changed facts"
+  - "AI content consistency checker for changed facts"
+  - "canonical fact sweep"
+  - "outdated copy finder"
+  - "single source of truth"
+  - "terminology consistency"
+  - "content audit after a change"
+  - "stale claim cleanup"
+  - "AI agent skill"
+  - "Agent Skills format"
+  - "Claude skill"
+  - "Claude Code skill"
+  - "ChatGPT skill"
+  - "Gemini skill"
+  - "Codex skill"
+  - "AGENTS.md"

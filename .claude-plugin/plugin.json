@@ -1,0 +1,12 @@
+{
+  "name": "content-consistency-manager-agent",
+  "description": "When a canonical fact or definition changes, finds every live place that still states the old version and brings them all in line. It sweeps the pattern across rules, generators, pages, templates and docs, leaves history files alone and lists every leftover with an owner.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Bhawesh Tibrewal"
+  },
+  "homepage": "https://github.com/bhaweshtibrewal/content-consistency-manager-agent",
+  "repository": "https://github.com/bhaweshtibrewal/content-consistency-manager-agent",
+  "license": "Apache-2.0",
+  "keywords": ["content", "agent skill", "xtarvrse"]
+}
