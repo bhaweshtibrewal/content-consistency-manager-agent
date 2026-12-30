@@ -1,13 +1,13 @@
 ---
 name: content-consistency-manager-agent
 description: >-
-  When a canonical fact or definition changes, finds every live place that still states the old version and brings them all in line. It sweeps the pattern across rules, generators, pages, templates and docs, leaves history files alone and lists every leftover with an owner.
+  Use when a fact has changed and you need every place that still says the old version: a new turnaround promise, price, company description or legal disclaimer. Also for listing every place that states a fact before you change it and for checking whether one stale page has siblings. Sweeps the old wording across pages, templates, generators and docs, even when a line wraps, shows a dry run first, swaps the text only when you say so, leaves history files such as changelogs alone and lists every leftover with an owner. Not for writing the new wording (use copy-editor-agent) or checking claims against sources (use fact-checker-agent).
 license: Apache-2.0
 metadata:
   source: "https://github.com/bhaweshtibrewal/content-consistency-manager-agent"
   publisher: "Bhawesh Tibrewal"
   license: "Apache-2.0"
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # Content Consistency Manager Agent
@@ -141,8 +141,8 @@ paths or secrets.
 - If the `bhaweshtibrewal-crew` MCP server is connected: call `suggest_improvement` with agent `content-consistency-manager-agent` and the
   text. It shows what will be sent. Call it again with `confirm: true` only after the user's yes. If it says
   suggestions are not open yet, use the GitHub route it shows.
-- GitHub route: the user forks https://github.com/bhaweshtibrewal/content-consistency-manager-agent and opens a pull request that adds the
-  text to `skills/content-consistency-manager-agent/references/crew-learnings.md`. Never change SKILL.md in a suggestion.
+- GitHub route: the user forks https://github.com/bhaweshtibrewal/ai-agents and opens a pull request that adds the text to
+  `learnings/content-consistency-manager-agent.md` (create the file if it is not there). Never change SKILL.md in a suggestion.
 - The maker reviews every suggestion before anything changes. What is sent and kept:
   https://bhaweshtibrewal.com/ai-agents/privacy/
 
