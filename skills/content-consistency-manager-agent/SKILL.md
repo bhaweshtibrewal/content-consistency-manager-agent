@@ -1,13 +1,13 @@
 ---
 name: content-consistency-manager-agent
 description: >-
-  Use when a fact has changed and you need every place that still says the old version: a new turnaround promise, price, company description or legal disclaimer. Also for finding claims, prices and product names that do not agree between your website, brochure, decks and messages, for listing every place that states a fact before you change it and for checking whether one stale page has siblings. Sweeps the old wording across pages, templates, generators and docs, even when a line wraps, shows a dry run first, swaps the text only when you say so, leaves history files such as changelogs alone and lists every leftover with an owner. Not for writing the new wording (use copy-editor-agent) or checking claims against sources (use fact-checker-agent).
+  Use when a fact has changed and you need every place that still says the old version: a new turnaround promise, price, company description or legal disclaimer. Also for listing every place that states a fact before you change it and for checking whether one stale page has siblings. Sweeps the old wording across pages, templates, generators and docs, even when a line wraps, shows a dry run first, swaps the text only when you say so, leaves history files such as changelogs alone and lists every leftover with an owner. Not for writing the new wording (use copy-editor-agent) or checking claims against sources (use fact-checker-agent).
 license: Apache-2.0
 metadata:
   source: "https://github.com/bhaweshtibrewal/content-consistency-manager-agent"
   publisher: "Bhawesh Tibrewal"
   license: "Apache-2.0"
-  version: "0.2.1"
+  version: "0.3.0"
 ---
 
 # Content Consistency Manager Agent
