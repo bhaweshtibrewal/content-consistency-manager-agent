@@ -3,12 +3,21 @@
 
 Dry run by default. Matches across line wraps. Marks history files and built output. It never edits either.
 
-Usage: sweep.py ROOT --old TEXT [--old TEXT ...] [--new TEXT --apply] [--csv inventory.csv]
+Whole values only: "$29" is not found in "$290" and "Pro" is not found in "Process". A doubtful hit ($29.99, a range, a
+URL, a name inside code, other capitals) is listed as "check by hand" and never changed.
+
+With --new it prints the diff. With --apply it prints the diff, keeps a copy of each file (page.md.bak) and then writes.
+Not searched: values split by tags or entities, such as <b>3</b> days or 3&nbsp;days.
+
+Usage: sweep.py ROOT --old TEXT [--old TEXT ...] [--new TEXT [--apply]] [--csv inventory.csv]
 """
 import argparse
 import csv
+import difflib
+import functools
 import pathlib
 import re
+import shutil
 import sys
 
 TEXT_EXT = {".md", ".mdx", ".txt", ".html", ".htm", ".json", ".yml", ".yaml", ".ts", ".tsx", ".js", ".jsx", ".py",
@@ -26,9 +35,132 @@ TYPE_RULES = [
 ]
 
 
-def pattern(text):
+CHECK = "check by hand"
+CURRENCY = "$€£¥₹"
+CODE_EXT = {".ts", ".tsx", ".js", ".jsx", ".py", ".json", ".yml", ".yaml", ".toml"}
+MARKUP_EXT = {".html", ".htm", ".svg", ".xml", ".vue", ".astro", ".liquid", ".njk", ".md", ".mdx"}
+JSX_EXT = {".tsx", ".jsx", ".vue", ".astro", ".mdx"}
+# Attributes that hold words a reader sees or hears. Any other attribute is code.
+WORD_ATTRS = {"alt", "title", "content", "aria-label", "aria-description", "placeholder", "label", "summary",
+              "caption", "description"}
+
+
+def pattern(text, flags=0):
     words = [re.escape(w) for w in text.split()]
-    return re.compile(r"\s+".join(words))
+    return re.compile(r"\s+".join(words), flags)
+
+
+def boundary(text, start, end):
+    """None: a whole value. "": part of a longer word or number, so another value. Other text: why it is doubtful."""
+    first, last = text[start], text[end - 1]
+    before, after = text[start - 1:start], text[end:end + 1]
+    before2, after2 = text[max(0, start - 2):start - 1], text[end + 1:end + 2]
+    if first.isalnum():
+        if first.isdigit() and before.isdigit() or first.isalpha() and before.isalnum():
+            return ""
+        if first.isdigit() and (before.isalpha() or before and before in CURRENCY + "#"):
+            return "has a sign or letter in front"
+        if first.isdigit() and before and before in ".," and before2.isdigit():
+            return "part of a longer number"
+        if before and before in "_@#/\\" or before == "." and before2.isalnum():
+            return "joined to another name"
+    elif first in CURRENCY and (before.isalnum() or before == "\\"):
+        return "has a sign or letter in front"
+    if before and before in "-‐‑–" and (before2.isalnum() or first.isdigit() or first in CURRENCY):
+        return "joined by a hyphen or part of a range"
+    if last.isdigit():
+        if after.isdigit():
+            return ""
+        if after and after in ".," and after2.isdigit() or re.match(r"[    ]\d{3}(?!\d)", text[end:end + 5]):
+            return "part of a longer number"
+        if after.isalpha() or after and after in "_%":
+            return "has a unit or letter behind"
+    elif last.isalpha():
+        if after.isalnum():
+            return ""
+        if after and after in "_@/\\" or after == "." and after2.isalnum():
+            return "joined to another name"
+    if last.isalnum() and after and after in "-‐‑–" and (after2.isalnum() or after2 and after2 in CURRENCY):
+        return "joined by a hyphen or part of a range"
+    return None
+
+
+def in_address(text, start, old):
+    """True when the hit sits inside a URL, a path or an email address. An old text that is an address itself is fine."""
+    if "/" in old or "@" in old:
+        return False
+    left = re.search(r"[^\s\"'`<>()\[\]]*$", text[max(0, start - 2000):start])[0]
+    return "://" in left or "@" in left or bool(re.match(r"(?:www\.|\.{0,2}/|\?)", left))
+
+
+@functools.lru_cache(maxsize=4)
+def blocks(text, kind):
+    """Start and end of every fenced block ("fence"), code, pre or style element ("code") or script ("script")."""
+    if kind == "fence":
+        marks = [m.start() for m in re.finditer(r"^[ \t]*(?:```|~~~)", text, re.M)] + [len(text)]
+        return list(zip(marks[::2], marks[1::2]))
+    tags = "script" if kind == "script" else "code|pre|style"
+    return [m.span() for m in re.finditer(rf"<({tags})\b.*?(?:</\1>|\Z)", text, re.S | re.I)]
+
+
+def inside(text, kind, pos):
+    return any(a <= pos < b for a, b in blocks(text, kind))
+
+
+def in_code(text, start, end, ext, old):
+    """True when the hit looks like a name or a setting instead of words a reader sees."""
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", end)
+    left, right = text[line_start:start], text[end:line_end if line_end >= 0 else len(text)]
+    code = ext in CODE_EXT
+    if ext in (".md", ".mdx"):
+        if inside(text, "fence", start) or left.count("`") % 2 and "`" in right:
+            return True
+    if ext in MARKUP_EXT:
+        opened = text.rfind("<", 0, start)
+        if opened > text.rfind(">", 0, start) and re.match(r"</?[A-Za-z]|<!", text[opened:opened + 3]):
+            attr = re.search(r"([\w:@.-]+)\s*=\s*(?:\"[^\"]*|'[^']*)$", text[opened:start])
+            return not attr or attr[1].lower() not in WORD_ATTRS
+        if inside(text, "code", start):
+            return True
+        code = inside(text, "script", start)
+    if not code or len(old.split()) > 1 or old[0] in CURRENCY or old[-1] in CURRENCY:
+        return False
+    # One bare word or number in code. It is wording only inside a sentence or between two tags.
+    if ext in JSX_EXT and re.search(r"(?<!=)>[^<>{}=;]*$", left) and re.match(r"[^<>{}=;]*</?[A-Za-z>]", right):
+        return False
+    quote = ""
+    opened = 0
+    for i, ch in enumerate(left):
+        if quote and ch == quote and left[i - 1] != "\\":
+            quote = ""
+        elif not quote and ch in "\"'`":
+            quote, opened = ch, i + 1
+    if not quote:
+        return True
+    closing = right.find(quote)
+    whole = left[opened:] + old + (right[:closing] if closing >= 0 else right)
+    return len(whole.split()) < 2
+
+
+def judge(text, start, end, ext, old, new=None):
+    """("edit" | CHECK | "skip" | "new", reason) for one match."""
+    edge = boundary(text, start, end)
+    if edge == "":
+        return "skip", ""
+    if new and old in new:
+        at = start - new.index(old)
+        if at >= 0 and text.startswith(new, at):
+            return "new", ""
+    if in_address(text, start, old):
+        return CHECK, "inside a URL, a path or an address"
+    if edge:
+        return CHECK, edge
+    if in_code(text, start, end, ext, old):
+        return CHECK, "a name or setting inside code"
+    if text[start:end].split() != old.split():
+        return CHECK, "other capitals"
+    return "edit", ""
 
 
 def surface_type(rel):
@@ -52,42 +184,102 @@ def files(root):
             yield p
 
 
-def scan(root, olds):
+def load(p):
+    """(text, None) or (text with marks for bad bytes, why the file must not be written)."""
+    raw = p.read_bytes()
+    if p.is_symlink():
+        return raw.decode("utf-8", errors="replace"), "a link to another file"
+    try:
+        return raw.decode("utf-8"), None
+    except UnicodeDecodeError:
+        return raw.decode("utf-8", errors="replace"), "the file is not UTF-8"
+
+
+def find_hits(text, ext, olds, new=None):
+    """Non-overlapping hits as (start, end, old, verdict, reason), the longest variant first at each place."""
+    found = []
+    for old in olds:
+        # Other capitals are worth a look for a phrase. For one word they would list every variable name.
+        flags = re.I if len(old.split()) > 1 else 0
+        for m in pattern(old, flags).finditer(text):
+            found.append((m.start(), m.end(), old, *judge(text, m.start(), m.end(), ext, old, new)))
+    found.sort(key=lambda h: (h[3] == "skip", h[0] - h[1], h[0]))
+    kept, taken = [], bytearray(len(text))
+    for h in found:
+        if not any(taken[h[0]:h[1]]):
+            taken[h[0]:h[1]] = b"\1" * (h[1] - h[0])
+            kept.append(h)
+    return sorted(kept)
+
+
+def sweep(root, olds, new=None):
+    """Read every file once. Returns (rows, edits as (path, rel, old text, new text), count of longer values left out)."""
     root = pathlib.Path(root)
-    pats = [(o, pattern(o)) for o in olds]
-    rows = []
+    olds = [o for o in olds if o.strip()]
+    rows, edits, longer = [], [], 0
     for p in files(root):
-        text = p.read_text(encoding="utf-8", errors="ignore")
+        text, locked = load(p)
         rel = p.relative_to(root).as_posix()
         gen, hist = is_generated(text), is_history(rel)
-        for old, rx in pats:
-            for m in rx.finditer(text):
-                line = text.count("\n", 0, m.start()) + 1
-                if hist:
-                    decision = "leave: history"
-                elif gen:
-                    decision = "fix the generator"
-                else:
-                    decision = "edit"
-                rows.append({"file": rel, "line": line, "type": surface_type(rel), "old": old, "decision": decision})
-    return rows
+        out, last, line, seen = [], 0, 1, 0
+        for start, end, old, verdict, reason in find_hits(text, p.suffix.lower(), olds, new):
+            line, seen = line + text.count("\n", seen, start), start
+            if verdict == "skip":
+                longer += 1
+                continue
+            if verdict == "new":
+                continue
+            if hist:
+                decision, reason = "leave: history", ""
+            elif gen:
+                decision, reason = "fix the generator", ""
+            elif locked:
+                decision, reason = CHECK, locked
+            else:
+                decision = verdict
+            rows.append({"file": rel, "line": line, "type": surface_type(rel), "old": old,
+                         "decision": decision, "reason": reason})
+            if decision == "edit" and new:
+                out += [text[last:start], new]
+                last = end
+        if out:
+            edits.append((p, rel, text, "".join(out) + text[last:]))
+    return rows, edits, longer
+
+
+def scan(root, olds):
+    return sweep(root, olds)[0]
+
+
+def show_diff(edits):
+    for _, rel, text, new_text in edits:
+        for line in difflib.unified_diff(text.splitlines(), new_text.splitlines(), rel, rel + " (new)", lineterm="", n=0):
+            print(line)
+
+
+def backup_path(p):
+    n, b = 2, p.with_name(p.name + ".bak")
+    while b.exists():
+        b, n = p.with_name(f"{p.name}.bak{n}"), n + 1
+    return b
+
+
+def write(edits):
+    """Back up, then write. A file that changed after it was read is left alone. Returns [(rel, backup name)]."""
+    done = []
+    for p, rel, text, new_text in edits:
+        if p.read_bytes() != text.encode("utf-8"):
+            print(f"not written: {rel} changed while the sweep ran. Run it again.")
+            continue
+        b = backup_path(p)
+        shutil.copy2(p, b)
+        p.write_bytes(new_text.encode("utf-8"))
+        done.append((rel, b.name))
+    return done
 
 
 def apply(root, olds, new):
-    root = pathlib.Path(root)
-    changed = []
-    for p in files(root):
-        rel = p.relative_to(root).as_posix()
-        text = p.read_text(encoding="utf-8", errors="ignore")
-        if is_history(rel) or is_generated(text):
-            continue
-        out = text
-        for old in olds:
-            out = pattern(old).sub(new, out)
-        if out != text:
-            p.write_text(out, encoding="utf-8")
-            changed.append(rel)
-    return changed
+    return [rel for rel, _ in write(sweep(root, olds, new)[1])]
 
 
 def main(argv=None):
@@ -100,16 +292,26 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.apply and not a.new:
         ap.error("--apply needs --new")
-    rows = scan(a.root, a.old)
+    if not all(o.strip() for o in a.old):
+        ap.error("--old needs some text")
+    rows, edits, longer = sweep(a.root, a.old, a.new)
     if a.csv:
         with open(a.csv, "w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=["file", "line", "type", "old", "decision"])
+            w = csv.DictWriter(f, fieldnames=["file", "line", "type", "old", "decision", "reason"])
             w.writeheader()
             w.writerows(rows)
     for r in rows:
-        print(f"{r['decision']:<18} {r['type']:<9} {r['file']}:{r['line']}  [{r['old']}]")
+        print(f"{r['decision']:<18} {r['type']:<9} {r['file']}:{r['line']}  [{r['old']}]" + (f"  {r['reason']}" if r["reason"] else ""))
+    checks = sum(r["decision"] == CHECK for r in rows)
+    if checks:
+        print(f"{checks} to check by hand: listed above, never changed by this script")
+    if longer:
+        print(f"{longer} longer word(s) or number(s) that only contain the old text were left out")
+    show_diff(edits)
     if a.apply:
-        changed = apply(a.root, a.old, a.new)
+        changed = write(edits)
+        for rel, backup in changed:
+            print(f"wrote {rel}, the old version is in {backup}")
         print(f"changed {len(changed)} file(s)")
     else:
         print(f"{len(rows)} hit(s). Dry run: nothing changed.")

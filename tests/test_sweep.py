@@ -75,3 +75,123 @@ def test_scripts_run_with_no_crew_folder():
             assert r.returncode == 0, (s.name, r.stderr)
         assert not os.path.exists(".crew")
     _in_empty_dir(body)
+
+
+# Whole values only. "$29" once turned $290 into $390.
+
+def swap(name, text, old, new):
+    """Run the real command with --apply on one file. Returns (text after, printed output, folder listing)."""
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as t:
+        f = pathlib.Path(t) / name
+        f.write_bytes(text.encode("utf-8"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert W.main([t, "--old", old, "--new", new, "--apply"]) == 0
+        return f.read_bytes().decode("utf-8"), out.getvalue(), sorted(p.name for p in pathlib.Path(t).iterdir())
+
+
+def test_a_longer_number_is_never_changed():
+    for text, old, new in [("Team: $290 a year", "$29", "$39"), ("Team: $29.99", "$29", "$39"), ("Seats: 1,029", "029", "039"),
+                           ("Seats: 1,029", "29", "39"), ("$29,000 raised", "$29", "$39"), ("$29k raised", "$29", "$39"),
+                           ("Use v1.20", "v1.2", "v1.3"), ("Use v1.2.4", "v1.2", "v1.3"), ("US$29 a month", "$29", "$39"),
+                           ("Save 29%", "29", "39"), ("29 000 users", "29", "39"), ("$29-$49 a month", "$29", "$39"),
+                           ("$129", "29", "39")]:
+        after, _, names = swap("a.md", text, old, new)
+        assert after == text, (text, after)
+        assert names == ["a.md"], "no backup when nothing changes"
+
+
+def test_a_longer_word_is_never_changed():
+    for text in ("Process your order", "ProPlan", "Pro-rata billing", "pro_plan and pro", "See Pro.md", "réPro"):
+        after, _, _ = swap("a.md", text, "Pro", "Plus")
+        assert after == text, (text, after)
+
+
+def test_urls_and_code_are_listed_not_changed():
+    cases = [("a.md", "See https://example.com/plans/Pro today"), ("a.md", "[plans](/plans/Pro)"), ("a.md", "Set `Pro` in the file"),
+             ("a.md", "Text\n```\nplan = Pro\n```\n"), ("a.ts", 'if (plan === "Pro") return'), ("a.ts", "class Pro {}"),
+             ("a.html", '<a class="Pro" href="?plan=Pro">x</a>'), ("a.html", "<code>Pro</code>"), ("a.html", "<script>let a = Pro</script>"),
+             ("a.json", '{"plan": "Pro"}')]
+    for name, text in cases:
+        after, out, _ = swap(name, text, "Pro", "Plus")
+        assert after == text, (text, after)
+        assert "check by hand" in out, (text, out)
+
+
+def test_whole_values_still_change():
+    cases = [("a.md", "$29/month, $29. Only $29, or $29 a seat ($29)", "$29", "$39", "$39/month, $39. Only $39, or $39 a seat ($39)"),
+             ("a.md", "The Pro plan. Pro, **Pro** and Pro's limits", "Pro", "Plus", "The Plus plan. Plus, **Plus** and Plus's limits"),
+             ("a.html", '<p title="Pro plan">Pro</p>', "Pro", "Plus", '<p title="Plus plan">Plus</p>'),
+             ("a.tsx", 'return <b>Pro</b>', "Pro", "Plus", "return <b>Plus</b>"),
+             ("a.ts", 'const t = "Get the Pro plan"', "Pro", "Plus", 'const t = "Get the Plus plan"'),
+             ("a.ts", 'const price = "$29"', "$29", "$39", 'const price = "$39"'),
+             ("a.md", "Use v1.2. Then v1.2, too", "v1.2", "v1.3", "Use v1.3. Then v1.3, too"),
+             ("a.md", "See https://old.example/a now", "https://old.example/a", "https://new.example/a", "See https://new.example/a now")]
+    for name, text, old, new, want in cases:
+        after, _, _ = swap(name, text, old, new)
+        assert after == want, (text, after)
+
+
+def test_new_text_is_taken_as_written():
+    assert swap("a.md", "Path A", "Path A", r"Path \1\g<0>")[0] == r"Path \1\g<0>"
+
+
+def test_apply_shows_the_diff_and_keeps_a_backup():
+    text = "One\r\nOnly $29 a month\r\n"
+    after, out, names = swap("a.md", text, "$29", "$39")
+    assert after == "One\r\nOnly $39 a month\r\n", "line ends stay as they were"
+    assert "-Only $29 a month" in out and "+Only $39 a month" in out
+    assert out.index("-Only $29") < out.index("changed 1 file(s)")
+    assert names == ["a.md", "a.md.bak"] and "a.md.bak" in out
+
+
+def test_backup_never_overwrites_an_older_one():
+    with tempfile.TemporaryDirectory() as t:
+        d = pathlib.Path(t)
+        (d / "a.md").write_text("costs $29")
+        (d / "a.md.bak").write_text("older")
+        W.apply(d, ["$29"], "$39")
+        assert (d / "a.md.bak").read_text() == "older" and (d / "a.md.bak2").read_text() == "costs $29"
+
+
+def test_dry_run_with_new_shows_the_diff():
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as t:
+        f = pathlib.Path(t) / "a.md"
+        f.write_text("costs $29, yearly $290")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            W.main([t, "--old", "$29", "--new", "$39"])
+        assert "+costs $39, yearly $290" in out.getvalue() and "nothing changed" in out.getvalue()
+        assert f.read_text() == "costs $29, yearly $290"
+
+
+def test_second_run_does_not_double_the_new_wording():
+    after, _, _ = swap("a.md", "Pro Max is here. Pro is here", "Pro", "Pro Max")
+    assert after == "Pro Max is here. Pro Max is here"
+
+
+def test_overlapping_variants_change_once():
+    with tempfile.TemporaryDirectory() as t:
+        d = pathlib.Path(t)
+        (d / "a.md").write_text("It is $29 a month or $29")
+        W.apply(d, ["$29", "$29 a month"], "$39")
+        assert (d / "a.md").read_text() == "It is $39 or $39"
+
+
+def test_other_capitals_are_listed_not_changed():
+    after, out, _ = swap("a.md", "Within 3 days. We reply within 3 days.", "within 3 days", "within 1 day")
+    assert after == "Within 3 days. We reply within 1 day."
+    assert "check by hand" in out and "capitals" in out
+
+
+def test_a_file_that_is_not_utf8_is_listed_not_changed():
+    with tempfile.TemporaryDirectory() as t:
+        d = pathlib.Path(t)
+        raw = b"caf\xe9 costs $29"
+        (d / "a.txt").write_bytes(raw)
+        assert W.apply(d, ["$29"], "$39") == [] and (d / "a.txt").read_bytes() == raw
+        assert W.scan(d, ["$29"])[0]["decision"] == "check by hand"

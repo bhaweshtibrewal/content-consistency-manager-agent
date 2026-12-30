@@ -2,6 +2,13 @@
 
 All notable changes to Content Consistency Manager Agent are listed here. Versions follow semantic versioning.
 
+## v0.4.1
+
+- `sweep.py` swaps whole values only. `$29` to `$39` no longer turns `$290` into `$390` and `Pro` is safe inside `Process`.
+- A doubtful hit is listed as "check by hand" with the reason and is never changed: a longer number such as `$29.99`, a range, a URL, a name inside code, other capitals or a file that is not UTF-8.
+- `--new` on its own shows the diff. `--apply` shows the diff first and keeps a copy of each file (`page.md.bak`).
+- Line ends stay as they were, new wording is taken as written and a second run does not double it. The CSV has a `reason` column.
+
 ## v0.4.0
 
 - When a task belongs to another agent and the crew's MCP server is not connected, this agent names the one that fits and asks before it opens anything. It never follows a web page.
