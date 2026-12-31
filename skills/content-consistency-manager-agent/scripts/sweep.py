@@ -9,7 +9,12 @@ URL, a name inside code, other capitals) is listed as "check by hand" and never 
 With --new it prints the diff. With --apply it prints the diff, keeps a copy of each file (page.md.bak) and then writes.
 Not searched: values split by tags or entities, such as <b>3</b> days or 3&nbsp;days.
 
-Usage: sweep.py ROOT --old TEXT [--old TEXT ...] [--new TEXT [--apply]] [--csv inventory.csv]
+Several facts in one run are pairs: the first --new belongs to the first --old, the second to the second. Three old variants
+of one fact need the new wording three times. An unequal number stops the run. Each place is changed once.
+
+Usage: sweep.py ROOT --old TEXT [--old TEXT ...] [--new TEXT [--new TEXT ...] [--apply]] [--csv inventory.csv]
+Example: sweep.py site/ --old "$29" --new "$39" --old "within 3 days" --new "within 2 days"
+Exit codes: 0 the files were read, 2 a wrong command or no file to read.
 """
 import argparse
 import csv
@@ -195,14 +200,14 @@ def load(p):
         return raw.decode("utf-8", errors="replace"), "the file is not UTF-8"
 
 
-def find_hits(text, ext, olds, new=None):
-    """Non-overlapping hits as (start, end, old, verdict, reason), the longest variant first at each place."""
+def find_hits(text, ext, olds, swaps=None):
+    """Non-overlapping hits as (start, end, old, verdict, reason), the longest variant first at each place. swaps: old to new."""
     found = []
     for old in olds:
         # Other capitals are worth a look for a phrase. For one word they would list every variable name.
         flags = re.I if len(old.split()) > 1 else 0
         for m in pattern(old, flags).finditer(text):
-            found.append((m.start(), m.end(), old, *judge(text, m.start(), m.end(), ext, old, new)))
+            found.append((m.start(), m.end(), old, *judge(text, m.start(), m.end(), ext, old, (swaps or {}).get(old))))
     found.sort(key=lambda h: (h[3] == "skip", h[0] - h[1], h[0]))
     kept, taken = [], bytearray(len(text))
     for h in found:
@@ -213,16 +218,21 @@ def find_hits(text, ext, olds, new=None):
 
 
 def sweep(root, olds, new=None):
-    """Read every file once. Returns (rows, edits as (path, rel, old text, new text), count of longer values left out)."""
+    """Read every file once. new: one wording for each old text in the same order, or one text for all of them.
+    Returns (rows, edits as (path, rel, old text, new text), count of longer values left out)."""
     root = pathlib.Path(root)
-    olds = [o for o in olds if o.strip()]
+    news = [new] * len(olds) if new is None or isinstance(new, str) else list(new)
+    if len(news) != len(olds):
+        raise ValueError("each old text needs its own new text")
+    swaps = {o: n for o, n in zip(olds, news) if o.strip()}
+    olds = list(swaps)
     rows, edits, longer = [], [], 0
     for p in files(root):
         text, locked = load(p)
         rel = p.relative_to(root).as_posix()
         gen, hist = is_generated(text), is_history(rel)
         out, last, line, seen = [], 0, 1, 0
-        for start, end, old, verdict, reason in find_hits(text, p.suffix.lower(), olds, new):
+        for start, end, old, verdict, reason in find_hits(text, p.suffix.lower(), olds, swaps):
             line, seen = line + text.count("\n", seen, start), start
             if verdict == "skip":
                 longer += 1
@@ -239,8 +249,8 @@ def sweep(root, olds, new=None):
                 decision = verdict
             rows.append({"file": rel, "line": line, "type": surface_type(rel), "old": old,
                          "decision": decision, "reason": reason})
-            if decision == "edit" and new:
-                out += [text[last:start], new]
+            if decision == "edit" and swaps[old]:
+                out += [text[last:start], swaps[old]]
                 last = end
         if out:
             edits.append((p, rel, text, "".join(out) + text[last:]))
@@ -286,7 +296,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("root")
     ap.add_argument("--old", action="append", required=True)
-    ap.add_argument("--new")
+    ap.add_argument("--new", action="append")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--csv")
     a = ap.parse_args(argv)
@@ -294,6 +304,20 @@ def main(argv=None):
         ap.error("--apply needs --new")
     if not all(o.strip() for o in a.old):
         ap.error("--old needs some text")
+    if a.new and len(a.new) != len(a.old):
+        ap.error(f"{len(a.old)} --old and {len(a.new)} --new. Each --old needs its own --new, in the same order. "
+                 "Nothing was changed. For variants of one fact repeat the new wording")
+    if a.new and not all(n.strip() for n in a.new):
+        ap.error("--new needs some text")
+    if len({" ".join(o.split()) for o in a.old}) < len(a.old):
+        ap.error("the same --old stands there twice. Nothing was changed")
+    if not pathlib.Path(a.root).is_dir():
+        print(f"stopped: {a.root} is not a folder", file=sys.stderr)
+        return 2
+    count = sum(1 for _ in files(a.root))
+    if not count:
+        print(f"stopped: there is no text file in {a.root}, so nothing was searched", file=sys.stderr)
+        return 2
     rows, edits, longer = sweep(a.root, a.old, a.new)
     if a.csv:
         with open(a.csv, "w", newline="", encoding="utf-8") as f:
@@ -308,6 +332,11 @@ def main(argv=None):
     if longer:
         print(f"{longer} longer word(s) or number(s) that only contain the old text were left out")
     show_diff(edits)
+    if not rows:
+        print(f"{count} text file(s) read, not one hit. Is there another spelling?")
+    chained = sorted(set(a.new or []) & set(a.old))
+    if chained:
+        print("Do not run this twice: " + ", ".join(chained) + " is an old and a new text, a second run would change it again")
     if a.apply:
         changed = write(edits)
         for rel, backup in changed:

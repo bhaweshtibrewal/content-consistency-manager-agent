@@ -7,7 +7,7 @@ metadata:
   source: "https://github.com/bhaweshtibrewal/content-consistency-manager-agent"
   publisher: "Bhawesh Tibrewal"
   license: "Apache-2.0"
-  version: "0.4.1"
+  version: "0.4.2"
 ---
 
 # Content Consistency Manager Agent
@@ -90,7 +90,8 @@ the same with no `.crew/` folder.
    `<b>3</b> days`, so search for those yourself. Then check what no grep reaches: live pages fetched fresh, ads, sheets, slide decks, videos and message templates.
 4. **Decide per surface.** Edit it, fix its generator, add a new version for its owner or leave it because it is
    history. Write the decision into the inventory.
-5. **Swap.** Run the same command with `--new "<wording>"` and read the diff. Then add `--apply`. It shows the diff,
+5. **Swap.** Run the same command with one `--new "<wording>"` for each `--old` in the same order. Read the diff. They are
+   pairs: for three variants of one fact repeat the new wording three times. An unequal number stops the run. Then add `--apply`. It shows the diff,
    keeps a copy of each file (`page.md.bak`) and changes only sure hits in current, non-generated files. Decide every
    "check by hand" line yourself. Keep the `.bak` files out of the published site.
    Then rebuild from the generators.

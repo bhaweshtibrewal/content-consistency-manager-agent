@@ -2,6 +2,13 @@
 
 All notable changes to Content Consistency Manager Agent are listed here. Versions follow semantic versioning.
 
+## v0.4.2
+
+- Fixed: with several `--old` in one run, the one `--new` was put over all of them. A new delivery time could stand where the price had been.
+  Each `--old` now has its own `--new`, in the same order. An unequal number or the same `--old` twice stops the run and changes nothing.
+- Changed: if you swapped several variants of one fact with a single `--new`, repeat the new wording for each variant.
+- Fixed: a folder that does not exist or holds no text file ended as "0 hit(s)". It stops now. With no hit it says how many files were read.
+
 ## v0.4.1
 
 - `sweep.py` swaps whole values only. `$29` to `$39` no longer turns `$290` into `$390` and `Pro` is safe inside `Process`.

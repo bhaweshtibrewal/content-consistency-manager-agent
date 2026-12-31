@@ -195,3 +195,56 @@ def test_a_file_that_is_not_utf8_is_listed_not_changed():
         (d / "a.txt").write_bytes(raw)
         assert W.apply(d, ["$29"], "$39") == [] and (d / "a.txt").read_bytes() == raw
         assert W.scan(d, ["$29"])[0]["decision"] == "check by hand"
+
+
+# Several --old and --new are pairs. One --new was once put over every --old: "within 2 days" stood where the price had been.
+
+def command(files, *argv):
+    """Run the real command on a folder. Returns (exit code, text of each file after it, printed output)."""
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as t:
+        for name, text in files.items():
+            (pathlib.Path(t) / name).write_text(text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                rc = W.main([t, *argv])
+            except SystemExit as e:
+                rc = e.code
+        return rc, {name: (pathlib.Path(t) / name).read_text() for name in files}, out.getvalue()
+
+
+TWO = {"a.md": "It costs $29 and arrives within 3 days. Only $29."}
+
+
+def test_two_pairs_stay_pairs():
+    rc, after, _ = command(TWO, "--old", "$29", "--new", "$39", "--old", "within 3 days", "--new", "within 2 days", "--apply")
+    assert rc == 0 and after["a.md"] == "It costs $39 and arrives within 2 days. Only $39.", after
+    rc, after, _ = command(TWO, "--old", "$29", "--old", "within 3 days", "--new", "$39", "--new", "within 2 days", "--apply")
+    assert rc == 0 and after["a.md"] == "It costs $39 and arrives within 2 days. Only $39.", after
+
+
+def test_an_unequal_number_stops_the_run():
+    for news in (["$39"], ["$39", "within 2 days", "extra"]):
+        argv = ["--old", "$29", "--old", "within 3 days"] + [x for n in news for x in ("--new", n)] + ["--apply"]
+        rc, after, out = command(TWO, *argv)
+        assert rc == 2 and after == TWO and "2 --old and %d --new" % len(news) in out, out
+
+
+def test_two_answers_for_one_old_text_stop_the_run():
+    rc, after, out = command(TWO, "--old", "$29", "--new", "$39", "--old", "$29", "--new", "$49", "--apply")
+    assert rc == 2 and after == TWO and "twice" in out
+
+
+def test_a_new_text_that_is_another_old_text_is_changed_once():
+    rc, after, out = command({"a.md": "Solo $29, Team $39"}, "--old", "$29", "--new", "$39", "--old", "$39", "--new", "$49", "--apply")
+    assert rc == 0 and after["a.md"] == "Solo $39, Team $49" and "Do not run this twice" in out, (after, out)
+
+
+def test_nothing_read_is_not_a_clean_sweep():
+    rc, _, out = command({}, "--old", "$29")
+    assert rc == 2 and "no text file" in out
+    rc, _, out = command({"a.md": "x"}, "--old", "$29")
+    assert rc == 0 and "0 hit(s)" in out and "1 text file(s) read" in out
+    assert W.main(["/nonexistent", "--old", "$29"]) == 2
