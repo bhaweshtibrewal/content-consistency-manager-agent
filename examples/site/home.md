@@ -1,2 +1,2 @@
-Company A answers every request within 1 business day.
+Company A answers every request within 2 business days.
 See pricing for plans.

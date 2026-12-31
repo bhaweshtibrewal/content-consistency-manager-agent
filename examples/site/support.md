@@ -1,1 +1,1 @@
-Docs: support replies come within 1 business day.
+Docs: support replies come within 2 business days.
