@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.png">
-  <img src="assets/header-light.png" alt="Content Consistency Manager Agent: When a canonical fact or definition changes, finds every live place that still states the old version and brings them all in line. A free, open-source AI agent by Bhawesh Tibrewal." width="100%">
+  <img src="assets/header-light.png" alt="Content Consistency Manager Agent: Change a promise once and find every page that still says the old one. A free, open-source AI agent by Bhawesh Tibrewal." width="100%">
 </picture>
 
 # Content Consistency Manager Agent: AI checker for changed facts
@@ -15,7 +15,7 @@ Works in Claude Code, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot.
 
 <h3><a href="#quick-install">Install</a> &nbsp;·&nbsp; <a href="https://github.com/bhaweshtibrewal/ai-agents">The whole AI crew</a></h3>
 
-<p><picture><source media="(max-width: 600px)" srcset="assets/demo-phone.svg"><img src="assets/demo.svg" alt="A captured run of sweep.py: a changed promise is found in five places, four are swapped and the changelog entry is left alone." width="100%"></picture></p>
+<p><picture><source media="(max-width: 600px)" srcset="assets/demo-phone.svg"><img src="assets/demo.svg" alt="A captured run of sweep.py: a changed promise is found in five places, four are swapped with a copy kept and the changelog entry is left alone." width="100%"></picture></p>
 
 </div>
 
@@ -23,9 +23,17 @@ Works in Claude Code, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot.
 
 ## What it does
 
+<h3>$29 is not $290</h3>
+
+<img align="right" src="assets/row-1.svg" alt="$29 is not $290: a captured run" width="470">
+
+Only whole values are swapped. A doubtful one is listed for you with the reason and stays as it is.
+
+<br clear="all">
+
 <h3>It finds the line that wraps</h3>
 
-<img align="right" src="assets/row-1.svg" alt="It finds the line that wraps: a captured run" width="470">
+<img align="right" src="assets/row-2.svg" alt="It finds the line that wraps: a captured run" width="470">
 
 The pattern is matched across line breaks, so a promise split over two lines is still found.
 
@@ -33,7 +41,7 @@ The pattern is matched across line breaks, so a promise split over two lines is 
 
 <h3>History is never rewritten</h3>
 
-<img align="right" src="assets/row-2.svg" alt="History is never rewritten: a captured run" width="470">
+<img align="right" src="assets/row-3.svg" alt="History is never rewritten: a captured run" width="470">
 
 A changelog is marked as history and left as it was, so the past still says what was true then.
 
@@ -41,7 +49,7 @@ A changelog is marked as history and left as it was, so the past still says what
 
 <h3>Leftovers have a name beside them</h3>
 
-<img align="right" src="assets/row-3.svg" alt="Leftovers have a name beside them: quoted from the worked example" width="470">
+<img align="right" src="assets/row-4.svg" alt="Leftovers have a name beside them: quoted from the worked example" width="470">
 
 Anything the sweep cannot fix is listed with the person who owns it.
 
@@ -75,7 +83,9 @@ wrapped. To repeat them:
 git clone https://github.com/bhaweshtibrewal/content-consistency-manager-agent
 cd content-consistency-manager-agent/examples
 python3 ../skills/content-consistency-manager-agent/scripts/sweep.py site/ --old "within 2 business days"
-python3 ../skills/content-consistency-manager-agent/scripts/sweep.py site/ --old "within 2 business days" --new "within 1 business day" --apply
+sed -n 3,4p site/faq.md; python3 ../skills/content-consistency-manager-agent/scripts/sweep.py site/ --old "within 2 business days" | grep faq
+python3 ../skills/content-consistency-manager-agent/scripts/sweep.py prices/ --old '$29' | head -4
+python3 ../skills/content-consistency-manager-agent/scripts/sweep.py site/ --old "within 2 business days" --new "within 1 business day" --apply | grep -E "^(wrote|changed)"
 python3 ../skills/content-consistency-manager-agent/scripts/sweep.py site/ --old "within 2 business days"
 ```
 
