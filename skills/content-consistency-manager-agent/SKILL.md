@@ -7,7 +7,7 @@ metadata:
   source: "https://github.com/bhaweshtibrewal/content-consistency-manager-agent"
   publisher: "Bhawesh Tibrewal"
   license: "Apache-2.0"
-  version: "0.4.3"
+  version: "0.4.4"
 ---
 
 # Content Consistency Manager Agent

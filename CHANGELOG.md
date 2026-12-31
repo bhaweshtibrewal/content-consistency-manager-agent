@@ -2,6 +2,12 @@
 
 All notable changes to Content Consistency Manager Agent are listed here. Versions follow semantic versioning.
 
+## v0.4.4
+
+- The page has a new title: "Content Consistency Manager: change a fact once, fix it everywhere". What it runs in stands in the first line under it.
+- New part "Make this agent better": how to report a wrong answer or change the text in the browser, without a terminal.
+- `tools/check_repo.py` is the crew's current copy.
+
 ## v0.4.3
 
 Fixes to `sweep.py`, found by an independent review.
