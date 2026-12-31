@@ -248,3 +248,44 @@ def test_nothing_read_is_not_a_clean_sweep():
     rc, _, out = command({"a.md": "x"}, "--old", "$29")
     assert rc == 0 and "0 hit(s)" in out and "1 text file(s) read" in out
     assert W.main(["/nonexistent", "--old", "$29"]) == 2
+
+
+def test_csv_never_replaces_a_file():
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as t:
+        d = pathlib.Path(t)
+        (d / "a.md").write_text("Costs $29.")
+        (d / "inv.csv").write_text("keep,me")
+        for more in ((), ("--new", "$39", "--apply")):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                rc = W.main([str(d), "--old", "$29", *more, "--csv", str(d / "inv.csv")])
+            assert rc == 2 and "already there" in err.getvalue()
+            assert (d / "inv.csv").read_text() == "keep,me" and (d / "a.md").read_text() == "Costs $29."
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            assert W.main([str(d), "--old", "$29", "--csv", str(d / "new.csv")]) == 0
+            assert W.main([str(d), "--old", "$29", "--csv", str(d / "no" / "new.csv")]) == 2
+        assert "a.md,1,doc,$29,edit," in (d / "new.csv").read_text()
+
+
+def test_a_file_on_one_long_line_is_read_in_seconds():
+    import time
+    begin = time.monotonic()
+    text = "{" + ",".join('"k%d":"Pro plan"' % i for i in range(12000)) + ',"plan":"Pro"}'
+    hits = W.find_hits(text, ".json", ["Pro"])
+    took = time.monotonic() - begin
+    assert took < 15, took
+    assert [h[3] for h in hits] == ["edit"] * 12000 + [W.CHECK]
+
+
+def test_the_diff_shows_what_a_line_hides():
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as t:
+        (pathlib.Path(t) / "a.md").write_text("x \x1b[2J\u200b\u202e $29\tcafé\n", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert W.main([t, "--old", "$29", "--new", "$39"]) == 0
+        assert r"+x \x1b[2J\u200b\u202e $39" + "\tcafé" in out.getvalue(), ascii(out.getvalue())
+        assert "\x1b" not in out.getvalue()

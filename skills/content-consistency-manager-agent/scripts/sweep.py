@@ -7,6 +7,7 @@ Whole values only: "$29" is not found in "$290" and "Pro" is not found in "Proce
 URL, a name inside code, other capitals) is listed as "check by hand" and never changed.
 
 With --new it prints the diff. With --apply it prints the diff, keeps a copy of each file (page.md.bak) and then writes.
+--csv writes the list to a new file. It never writes over a file that is there.
 Not searched: values split by tags or entities, such as <b>3</b> days or 3&nbsp;days.
 
 Several facts in one run are pairs: the first --new belongs to the first --old, the second to the second. Three old variants
@@ -17,6 +18,7 @@ Example: sweep.py site/ --old "$29" --new "$39" --old "within 3 days" --new "wit
 Exit codes: 0 the files were read, 2 a wrong command or no file to read.
 """
 import argparse
+import bisect
 import csv
 import difflib
 import functools
@@ -24,6 +26,7 @@ import pathlib
 import re
 import shutil
 import sys
+import unicodedata
 
 TEXT_EXT = {".md", ".mdx", ".txt", ".html", ".htm", ".json", ".yml", ".yaml", ".ts", ".tsx", ".js", ".jsx", ".py",
             ".csv", ".svg", ".xml", ".toml", ".astro", ".vue", ".liquid", ".njk", ".srt", ".vtt"}
@@ -48,6 +51,7 @@ JSX_EXT = {".tsx", ".jsx", ".vue", ".astro", ".mdx"}
 # Attributes that hold words a reader sees or hears. Any other attribute is code.
 WORD_ATTRS = {"alt", "title", "content", "aria-label", "aria-description", "placeholder", "label", "summary",
               "caption", "description"}
+NEAR = 2000      # signs looked at on each side of a hit. A whole file can stand on one line
 
 
 def pattern(text, flags=0):
@@ -112,18 +116,36 @@ def inside(text, kind, pos):
     return any(a <= pos < b for a, b in blocks(text, kind))
 
 
+@functools.lru_cache(maxsize=4)
+def quotes(text, line_start, line_end):
+    """Every quoted part of one line, read once: where each opens, where each closes."""
+    opens, closes, quote = [], [], ""
+    for i in range(line_start, line_end):
+        ch = text[i]
+        if quote and ch == quote and text[i - 1] != "\\":
+            closes[-1], quote = i, ""
+        elif not quote and ch in "\"'`":
+            quote = ch
+            opens.append(i)
+            closes.append(line_end)
+    return opens, closes
+
+
 def in_code(text, start, end, ext, old):
     """True when the hit looks like a name or a setting instead of words a reader sees."""
     line_start = text.rfind("\n", 0, start) + 1
     line_end = text.find("\n", end)
-    left, right = text[line_start:start], text[end:line_end if line_end >= 0 else len(text)]
+    line_end = line_end if line_end >= 0 else len(text)
+    left, right = text[max(line_start, start - NEAR):start], text[end:min(line_end, end + NEAR)]
     code = ext in CODE_EXT
     if ext in (".md", ".mdx"):
-        if inside(text, "fence", start) or left.count("`") % 2 and "`" in right:
+        if inside(text, "fence", start) or text.count("`", line_start, start) % 2 and text.find("`", end, line_end) >= 0:
             return True
     if ext in MARKUP_EXT:
         opened = text.rfind("<", 0, start)
         if opened > text.rfind(">", 0, start) and re.match(r"</?[A-Za-z]|<!", text[opened:opened + 3]):
+            if start - opened > NEAR:
+                return True
             attr = re.search(r"([\w:@.-]+)\s*=\s*(?:\"[^\"]*|'[^']*)$", text[opened:start])
             return not attr or attr[1].lower() not in WORD_ATTRS
         if inside(text, "code", start):
@@ -134,17 +156,11 @@ def in_code(text, start, end, ext, old):
     # One bare word or number in code. It is wording only inside a sentence or between two tags.
     if ext in JSX_EXT and re.search(r"(?<!=)>[^<>{}=;]*$", left) and re.match(r"[^<>{}=;]*</?[A-Za-z>]", right):
         return False
-    quote = ""
-    opened = 0
-    for i, ch in enumerate(left):
-        if quote and ch == quote and left[i - 1] != "\\":
-            quote = ""
-        elif not quote and ch in "\"'`":
-            quote, opened = ch, i + 1
-    if not quote:
+    opens, closes = quotes(text, line_start, line_end)
+    at = bisect.bisect_left(opens, start) - 1
+    if at < 0 or closes[at] < start:
         return True
-    closing = right.find(quote)
-    whole = left[opened:] + old + (right[:closing] if closing >= 0 else right)
+    whole = text[max(opens[at] + 1, start - NEAR):start] + old + right.split(text[opens[at]])[0]
     return len(whole.split()) < 2
 
 
@@ -261,10 +277,15 @@ def scan(root, olds):
     return sweep(root, olds)[0]
 
 
+def shown(text):
+    """A line of a file with its control codes and invisible characters written out, so that none can hide a change."""
+    return "".join(c if c == "\t" or unicodedata.category(c) not in ("Cc", "Cf") else ascii(c)[1:-1] for c in text)
+
+
 def show_diff(edits):
     for _, rel, text, new_text in edits:
         for line in difflib.unified_diff(text.splitlines(), new_text.splitlines(), rel, rel + " (new)", lineterm="", n=0):
-            print(line)
+            print(shown(line))
 
 
 def backup_path(p):
@@ -279,7 +300,7 @@ def write(edits):
     done = []
     for p, rel, text, new_text in edits:
         if p.read_bytes() != text.encode("utf-8"):
-            print(f"not written: {rel} changed while the sweep ran. Run it again.")
+            print(f"not written: {shown(rel)} changed while the sweep ran. Run it again.")
             continue
         b = backup_path(p)
         shutil.copy2(p, b)
@@ -320,12 +341,20 @@ def main(argv=None):
         return 2
     rows, edits, longer = sweep(a.root, a.old, a.new)
     if a.csv:
-        with open(a.csv, "w", newline="", encoding="utf-8") as f:
+        try:
+            f = open(a.csv, "x", newline="", encoding="utf-8")
+        except FileExistsError:
+            print(f"stopped: {a.csv} is already there. Nothing was changed. Give --csv a new name", file=sys.stderr)
+            return 2
+        except OSError as e:
+            print(f"stopped: cannot write {a.csv}: {e.strerror}. Nothing was changed", file=sys.stderr)
+            return 2
+        with f:
             w = csv.DictWriter(f, fieldnames=["file", "line", "type", "old", "decision", "reason"])
             w.writeheader()
             w.writerows(rows)
     for r in rows:
-        print(f"{r['decision']:<18} {r['type']:<9} {r['file']}:{r['line']}  [{r['old']}]" + (f"  {r['reason']}" if r["reason"] else ""))
+        print(f"{r['decision']:<18} {r['type']:<9} {shown(r['file'])}:{r['line']}  [{r['old']}]" + (f"  {r['reason']}" if r["reason"] else ""))
     checks = sum(r["decision"] == CHECK for r in rows)
     if checks:
         print(f"{checks} to check by hand: listed above, never changed by this script")
@@ -340,7 +369,7 @@ def main(argv=None):
     if a.apply:
         changed = write(edits)
         for rel, backup in changed:
-            print(f"wrote {rel}, the old version is in {backup}")
+            print(f"wrote {shown(rel)}, the old version is in {shown(backup)}")
         print(f"changed {len(changed)} file(s)")
     else:
         print(f"{len(rows)} hit(s). Dry run: nothing changed.")

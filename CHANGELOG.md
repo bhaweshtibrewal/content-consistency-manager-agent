@@ -2,6 +2,15 @@
 
 All notable changes to Content Consistency Manager Agent are listed here. Versions follow semantic versioning.
 
+## v0.4.3
+
+Fixes to `sweep.py`, found by an independent review.
+
+- Fixed: `--csv` replaced any file of that name without a word, also one of your site's own files and also in a dry run. It stops now when
+  the file is there and changes nothing. If you run the same line every time, give it a new file name.
+- Fixed: a file on one long line with many hits took minutes to hours. It takes seconds now, with the same result.
+- Fixed: control codes in a file could hide part of the diff on your screen. They are written out now, such as `\x1b`.
+
 ## v0.4.2
 
 - Fixed: with several `--old` in one run, the one `--new` was put over all of them. A new delivery time could stand where the price had been.

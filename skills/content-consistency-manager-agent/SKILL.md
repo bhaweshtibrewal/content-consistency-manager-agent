@@ -7,7 +7,7 @@ metadata:
   source: "https://github.com/bhaweshtibrewal/content-consistency-manager-agent"
   publisher: "Bhawesh Tibrewal"
   license: "Apache-2.0"
-  version: "0.4.2"
+  version: "0.4.3"
 ---
 
 # Content Consistency Manager Agent
@@ -84,13 +84,14 @@ the same with no `.crew/` folder.
    footnote. A sweep for one spelling misses the rest.
 3. **Inventory every surface.** Use `references/surface-inventory.md`. Run
    `python3 S/sweep.py <root> --old "<variant>" --old "<variant>" --csv inventory.csv` for each repo or folder.
+   Take a new file name each time: the script never writes over a file that is there.
    The script matches across line wraps, marks history files and marks built output that names a generator. It finds
    whole values only: `$29` is not found in `$290`. A doubtful hit ($29.99, a range, a URL, a name inside code, other
    capitals) is listed as "check by hand" with the reason. It does not see a value split by tags or entities, such as
    `<b>3</b> days`, so search for those yourself. Then check what no grep reaches: live pages fetched fresh, ads, sheets, slide decks, videos and message templates.
 4. **Decide per surface.** Edit it, fix its generator, add a new version for its owner or leave it because it is
    history. Write the decision into the inventory.
-5. **Swap.** Run the same command with one `--new "<wording>"` for each `--old` in the same order. Read the diff. They are
+5. **Swap.** Run the same command without `--csv` and with one `--new "<wording>"` for each `--old` in the same order. Read the diff. They are
    pairs: for three variants of one fact repeat the new wording three times. An unequal number stops the run. Then add `--apply`. It shows the diff,
    keeps a copy of each file (`page.md.bak`) and changes only sure hits in current, non-generated files. Decide every
    "check by hand" line yourself. Keep the `.bak` files out of the published site.
