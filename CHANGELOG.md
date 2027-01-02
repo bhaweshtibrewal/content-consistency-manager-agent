@@ -2,6 +2,20 @@
 
 All notable changes to Content Consistency Manager Agent are listed here. Versions follow semantic versioning.
 
+## v0.4.6
+
+- Fixed: `sweep.py` changed a part of a larger number: "$29 million" became "$39 million", "29 %" became "39 %", a date or a clock time lost
+  its first part and "three hundred" became "two hundred". These are listed to check by hand now.
+- Fixed: the sweep rewrote its own inventory file and the change record when they were in the folder. Both are history now, and so is
+  `CHANGES.md` and a `changes` folder.
+- Fixed: a value at the end of one line and a name at the start of the next were joined as one phrase, which broke YAML, CSV and code
+  files and pulled a heading into the text below it.
+- Fixed: a price with a footnote mark was left out without its place. It is listed now.
+- Fixed: new wording that runs over a line end was doubled: "Pro" and "Max" on two lines became "Pro Max Max".
+- Fixed: a file in UTF-16 or in an old Windows encoding was reported as read with no hit. It is searched now and never changed.
+- Fixed: one file that could not be read or written stopped the run with a crash, in the middle of the changes. It is named and the rest goes on.
+- New lines in the report: folders and files that could not be read and other kinds of file, such as `.php`, that were not searched.
+
 ## v0.4.5
 
 - The public text no longer names specific AI tools: it says any AI assistant or agent.

@@ -289,3 +289,93 @@ def test_the_diff_shows_what_a_line_hides():
             assert W.main([t, "--old", "$29", "--new", "$39"]) == 0
         assert r"+x \x1b[2J\u200b\u202e $39" + "\tcafé" in out.getvalue(), ascii(out.getvalue())
         assert "\x1b" not in out.getvalue()
+
+
+# Found by running the script on ordinary folders, 2 Jan 2027.
+
+def test_a_number_that_goes_on_after_a_space_or_a_sign_is_not_changed():
+    for text, old, new in [("We raised $29 million", "$29", "$39"), ("$29 bn and $29 K", "$29", "$39"), ("29 % off", "29", "39"), ("29 percent off", "29", "39"),
+                           ("Due 29/12/2026", "29", "39"), ("At 29:30", "29", "39"), ("At 10:29", "29", "39"), ("29\u00bd hours", "29", "39"),
+                           ("three hundred shops", "three", "two"), ("over $29\n  million", "$29", "$39")]:
+        after, out, _ = swap("a.md", text, old, new)
+        assert after == text and "check by hand" in out, (text, after, out)
+    for text, old, want in [("$29 a month", "$29", "$39 a month"), ("$29 monthly", "$29", "$39 monthly"), ("Price:$29", "$29", "Price:$39"), ("$29/month", "$29", "$39/month"),
+                            ("$29 kits", "$29", "$39 kits")]:
+        assert swap("a.md", text, old, "$39")[0] == want
+
+
+def test_a_footnote_mark_does_not_hide_a_price():
+    after, out, _ = swap("a.md", "Now $29\u00b9 a month", "$29", "$39")
+    assert after == "Now $29\u00b9 a month" and "check by hand" in out and "a.md:1" in out, out
+
+
+def test_two_lines_that_are_two_things_are_not_joined():
+    for name, text in [("a.yaml", "tier: Pro\nplan: yearly\n"), ("a.csv", "1,Pro\nplan,2\n"), ("a.py", "x = Pro\nplan = 2\n"), ("a.md", "## Pro\n\nplan ahead\n"),
+                       ("a.md", "## Pro\nplan ahead\n"), ("a.md", "---\ntier: Pro\nplan: x\n---\n"), ("a.txt", "Go Pro\r\n\r\nplan ahead")]:
+        after, out, _ = swap(name, text, "Pro plan", "Plus plan")
+        assert after == text and "check by hand" in out, (text, after)
+    for name, text in [("a.md", "Our Pro\nplan is here"), ("a.html", "<p>Our Pro\r\n  plan</p>"), ("a.srt", "the Pro\nplan")]:
+        assert "Plus plan" in swap(name, text, "Pro plan", "Plus plan")[0], text
+
+
+def test_new_wording_that_wraps_is_not_doubled():
+    text = "Our Pro\n  Max is here. Pro is not"
+    assert swap("a.md", text, "Pro", "Pro Max")[0] == "Our Pro\n  Max is here. Pro Max is not"
+    assert swap("a.md", "The new\nPro and Pro", "Pro", "new Pro")[0] == "The new\nPro and new Pro"
+
+
+def test_the_inventory_and_the_change_record_stay_as_they_are():
+    record = "Old figure: $29\n"
+    inventory = "file,line,type,old,decision,reason\r\na.md,1,doc,$29,edit,\r\n"
+    for name, text in [("change-record.md", record), ("change-record-2027-01.md", record), ("CHANGES.md", record), ("inventory.csv", inventory)]:
+        after, out, _ = swap(name, text, "$29", "$39")
+        assert after == text and "leave: history" in out, (name, after)
+    assert swap("prices.csv", "plan,price\nSolo,$29\n", "$29", "$39")[0] == "plan,price\nSolo,$39\n"
+    assert W.is_history("docs/changes/price.md") and not W.is_history("exchanges/a.md")
+
+
+def folder_run(raw, *argv, before=lambda d: None):
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as t:
+        d = pathlib.Path(t)
+        for name, data in raw.items():
+            (d / name).write_bytes(data)
+        before(d)
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                rc = W.main([t, *argv])
+        finally:
+            for p in d.iterdir():
+                p.chmod(0o700)
+        return rc, out.getvalue(), {p.name: p.read_bytes() for p in d.iterdir() if p.is_file()}
+
+
+def test_files_in_another_encoding_are_searched():
+    price = "Only \u00a329"
+    for raw in (price.encode("utf-16"), price.encode("cp1252")):
+        rc, out, after = folder_run({"a.txt": raw}, "--old", "\u00a329", "--new", "\u00a339", "--apply")
+        assert rc == 0 and "check by hand" in out and "a.txt:1" in out and after == {"a.txt": raw}, out
+    assert "not saved as UTF-8" in folder_run({"a.txt": b"caf\xe9"}, "--old", "$29")[1]
+    assert "not saved as UTF-8" in folder_run({"a.txt": "Only $29".encode("utf-16-le")}, "--old", "$29")[1]
+
+
+def test_what_was_not_searched_is_said():
+    rc, out, _ = folder_run({"a.md": b"x", "b.php": b"$29", "c.php": b"$29", "a.md.bak": b"$29", "Makefile": b"$29"}, "--old", "$29")
+    assert rc == 0 and "not searched, another kind of file: .php (2), no ending (1)" in out, out
+    assert "not searched" not in folder_run({"a.md": b"x", "a.md.bak": b"$29", "a.md.bak2": b"$29"}, "--old", "$29")[1]
+
+
+def test_a_file_that_cannot_be_read_or_written_does_not_stop_the_rest():
+    import os
+    if os.name == "nt" or os.geteuid() == 0:
+        return
+    both = {"a.md": b"Only $29", "b.md": b"Only $29", "c.md": b"Only $29"}
+    argv = ("--old", "$29", "--new", "$39", "--apply")
+    rc, out, after = folder_run(both, *argv, before=lambda d: (d / "b.md").chmod(0))
+    assert rc == 0 and "could not be read: b.md" in out and after["a.md"] == after["c.md"] == b"Only $39" and after["b.md"] == b"Only $29", out
+    rc, out, after = folder_run(both, *argv, before=lambda d: (d / "b.md").chmod(0o444))
+    assert "not written: b.md" in out and "changed 2 file(s)" in out and after["c.md"] == b"Only $39" and "b.md.bak" not in after, out
+    rc, out, _ = folder_run({"b.md": b"Only $29"}, *argv, before=lambda d: (d / "b.md").chmod(0))
+    assert rc == 2, out
