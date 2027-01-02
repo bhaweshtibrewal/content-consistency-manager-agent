@@ -9,8 +9,8 @@ authors:
 repository-code: "https://github.com/bhaweshtibrewal/content-consistency-manager-agent"
 url: "https://github.com/bhaweshtibrewal/ai-agents"
 license: Apache-2.0
-version: "0.4.4"
-date-released: 2027-01-01
+version: "0.4.5"
+date-released: 2027-01-02
 keywords:
   - "AI checker for changed facts"
   - "AI content consistency checker for changed facts"
@@ -22,9 +22,4 @@ keywords:
   - "stale claim cleanup"
   - "AI agent skill"
   - "Agent Skills format"
-  - "Claude skill"
-  - "Claude Code skill"
-  - "ChatGPT skill"
-  - "Gemini skill"
-  - "Codex skill"
   - "AGENTS.md"

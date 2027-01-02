@@ -1,5 +1,5 @@
 {
-  "description": "Content Consistency Manager Agent: AI checker for changed facts, a free, open-source AI agent skill for Claude, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot. When a canonical fact or definition changes, finds every live place that still states the old version and brings them all in line. Apache-2.0.",
+  "description": "Content Consistency Manager Agent: AI checker for changed facts, a free, open-source AI agent skill for any AI assistant or agent. When a canonical fact or definition changes, finds every live place that still states the old version and brings them all in line. Apache-2.0.",
   "homepage": "https://bhaweshtibrewal.com/ai-agents/content-consistency-manager-agent/",
   "topics": [
     "content-consistency",
@@ -12,16 +12,13 @@
     "marketing",
     "governance",
     "agent-skills",
-    "claude-skills",
-    "claude-code-skill",
     "open-source",
-    "codex-skills",
-    "chatgpt-skills",
-    "gemini-skills",
-    "cursor-skills",
-    "copilot-skills",
     "ai-agent-skills",
-    "xtarvrse"
+    "xtarvrse",
+    "ai-assistant",
+    "agent-skill",
+    "skill-md",
+    "ai-coding-agent"
   ],
   "social_preview": "assets/social-preview.png"
 }

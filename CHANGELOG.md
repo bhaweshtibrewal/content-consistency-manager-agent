@@ -2,6 +2,11 @@
 
 All notable changes to Content Consistency Manager Agent are listed here. Versions follow semantic versioning.
 
+## v0.4.5
+
+- The public text no longer names specific AI tools: it says any AI assistant or agent.
+- The checks on GitHub also run on Python 3.9, the Python that comes with a Mac.
+
 ## v0.4.4
 
 - The page has a new title: "Content Consistency Manager: change a fact once, fix it everywhere". What it runs in stands in the first line under it.
